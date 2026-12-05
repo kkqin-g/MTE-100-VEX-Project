@@ -1,16 +1,18 @@
+#pragma region VEXcode Generated Robot Configuration
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
 #include <math.h>
 #include <string.h>
 
-
 #include "vex.h"
 
 using namespace vex;
+
 brain Brain;
 
 
+// START IQ MACROS
 #define waitUntil(condition)                                                   \
   do {                                                                         \
     wait(5, msec);                                                             \
@@ -18,8 +20,10 @@ brain Brain;
 
 #define repeat(iterations)                                                     \
   for (int iterator = 0; iterator < iterations; iterator++)
+// END IQ MACROS
 
 
+// Robot configuration code.
 inertial BrainInertial = inertial();
 
 
@@ -29,16 +33,20 @@ void initializeRandomSeed(){
   double xAxis = BrainInertial.acceleration(xaxis) * 1000;
   double yAxis = BrainInertial.acceleration(yaxis) * 1000;
   double zAxis = BrainInertial.acceleration(zaxis) * 1000;
+  // Combine these values into a single integer
   int seed = int(
     xAxis + yAxis + zAxis
   );
-  srand(seed);
+  // Set the seed
+  srand(seed); 
 }
+
 
 
 void vexcodeInit() {
 
-  initializeRandomSeed();
+  // Initializing random seed.
+  initializeRandomSeed(); 
 }
 
 #pragma endregion VEXcode Generated Robot Configuration
@@ -49,82 +57,102 @@ void vexcodeInit() {
 
 using namespace vex;
 
+/*
+Controls: 
+    - up/down: changing values 
+    - Right: go back & re-enter setup screen
+    - Left: Estop 
+*/
+
 
 motor baseMotor(PORT6, false);
 motor flyWheel(PORT1, true);
 motor feedMotor(PORT2, true);
+motor shuffleMotor(PORT4, false);
 optical OpticalSensor = optical(PORT5);
 
 
 struct Settings {
 
+    //limits for players 
     int minPlayers = 2;
     int maxPlayers = 8;
     int deckSize = 52;
 
-    double rotateMaxSpeed = 70.0;
-    double rotateMinSpeed = 10.0;
-    double rotateKp = 1.2;
-    double rotateTolerance = 1.5;
-    int settleMsec = 100;
-    int rotateTimeoutMsec = 6000;
-    int stallMsec = 700;
+    //preset available games 
+    int gameGoFish = 0;
+    int gameCrazyEights = 1;
+    int gameRummy = 2;
+    int gameHoldem = 3;
+    int gameBlackjack = 4; //only able to deal the initial two cards 
+    int gameFiveCardDraw = 5;
+    int gameHeartsSpades = 6;
+    int gameWar = 7;
+    int gameCustom = 8; 
+    int numGames = 9;
 
+    //for base rotation 
+    double rotateMaxSpeed = 100.0;    // percent
+    double rotateMinSpeed = 10.0;     // percent
+    double rotateKp = 1.2;            // percent of speed per degree of error
+    double rotateTolerance = 1.5;     // degrees
+    int settleMsec = 100;             
+    int rotateTimeoutMsec = 6000;
+    int stallMsec = 700;      
+
+    //flywheel 
     double flywheelSpeed = 80.0;
-    int flywheelStartupMsec = 400;
-    int flywheelRunonMsec = 150;
-    double flywheelStoppedRpm = 5.0;
+    int flywheelStartupMsec = 400;    
+    int flywheelRunonMsec = 150;      
+    double flywheelStoppedRpm = 5.0;  
     int flywheelStopTimeoutMsec = 1500;
 
+    // Card feeder 
     double feedSpeed = 100.0;
     double feedCardRotation = 160.0;
-    double feedRetractRotation = 50.0;
+    double feedRetractRotation = 50.0; 
     double feedHomeTolerance = 10.0;
     int feedTimeoutMsec = 2500;
     int cardExitWindowMsec = 400;
     int unjamTimeoutMsec = 2500;
-    int maxFeedAttempts = 4;
+    int maxFeedAttempts = 4; 
 
-    bool opticalJamCheck = true;
-    double whiteBrightnessMin = 60.0;
+    // shuffler 
+    double shuffleSpeed = 70.0;        // percent
+    double shuffleRotation = 1080.0;   // degrees of motor travel per stroke
+    int shuffleCycles = 10;            
+    int shufflePauseMsec = 150;        // short pause between strokes
+    int shuffleStrokeTimeoutMsec = 8000; // stroke is stuck
 
+    // Optical sensor 
+    bool opticalJamCheck = true;    
+    double whiteBrightnessMin = 60.0; 
+
+    // Gyro
     int gyroCalibrateTimeoutMsec = 4000;
 
+    // Returned status 
     int ok = 0;
-    int stopped = 1;
-    int jam = 2;
-    int baseErr = 3;
-    int gyroErr = 4;
+    int stopped = 1;    // Estopped 
+    int jam = 2;        // Card Jam 
+    int baseErr = 3;    // Base malfunction 
+    int gyroErr = 4;    // gyro failed to calibrate
+    int shuffleErr = 5; // shuffler rollers stuck 
 };
 
 
-/*
-Purpose: Check the emergency stop button (Left).
-Returns : bool - true while the Left button is held
-Params  : none
-*/
-
+// Returns true while the emergency left Estop button is held.
 bool stopPressed() {
     return Brain.buttonLeft.pressing();
 }
 
-/*
-Purpose: Check if the optical sensor sees a white card in front of it.
-Returns : bool - true when a white card is detected
-Params  : whiteBrightnessMin
-*/
-
+// Returns true when the optical sensor sees a white card.
 bool isCardWhite(double whiteBrightnessMin) {
     return OpticalSensor.isNearObject() &&
            OpticalSensor.brightness() >= whiteBrightnessMin;
 }
 
-/*
-Purpose: Show up to two lines of text on the Brain screen.
-Returns : nothing
-Params  : line1, line2
-*/
-
+// Text on screen function 
 void showMessage(const char* line1, const char* line2) {
     Brain.Screen.clearScreen();
     Brain.Screen.setCursor(1, 1);
@@ -133,15 +161,9 @@ void showMessage(const char* line1, const char* line2) {
     Brain.Screen.print("%s", line2);
 }
 
-
 /*
-FUNCTION 1: getSelection
-Purpose: Let the user pick a whole number with Up/Down and confirm it with Check. Value is clamped to the range so
-         invalid input is impossible.
-Returns : int - the confirmed value
-Params  : label, minValue, maxValue, startValue
+purpose: Lets user pick number of players and cards per player & checks the number is valid 
 */
-
 int getSelection(const char* label, int minValue, int maxValue, int startValue) {
 
     int value = startValue;
@@ -197,22 +219,19 @@ int getSelection(const char* label, int minValue, int maxValue, int startValue) 
     return value;
 }
 
-
 /*
-FUNCTION 2: confirmSetup
-Purpose: Show the chosen setup and the total cards needed. Check = start dealing, Right = re-enter the setup.
-Returns : bool - true to start, false to re-enter
-Params  : numPlayers, cardsPerPlayer
+purpose: asks user to confirm the number of cards and players on the screen
 */
-
-bool confirmSetup(int numPlayers, int cardsPerPlayer) {
+bool confirmSetup(const char* gameName, int numPlayers, int cardsPerPlayer) {
 
     Brain.Screen.clearScreen();
     Brain.Screen.setCursor(1, 1);
-    Brain.Screen.print("Players: %d", numPlayers);
+    Brain.Screen.print("Game: %s", gameName);
     Brain.Screen.setCursor(2, 1);
-    Brain.Screen.print("Cards each: %d", cardsPerPlayer);
+    Brain.Screen.print("Players: %d", numPlayers);
     Brain.Screen.setCursor(3, 1);
+    Brain.Screen.print("Cards each: %d", cardsPerPlayer);
+    Brain.Screen.setCursor(4, 1);
     Brain.Screen.print("Total cards: %d", numPlayers * cardsPerPlayer);
     Brain.Screen.setCursor(5, 1);
     Brain.Screen.print("Load the cards!");
@@ -223,7 +242,6 @@ bool confirmSetup(int numPlayers, int cardsPerPlayer) {
     bool startDealing = false;
 
     while (!decided) {
-
         if (Brain.buttonCheck.pressing()) {
             startDealing = true;
             decided = true;
@@ -232,24 +250,16 @@ bool confirmSetup(int numPlayers, int cardsPerPlayer) {
             startDealing = false;
             decided = true;
         }
-
         wait(20, msec);
     }
 
     while (Brain.buttonCheck.pressing() || Brain.buttonRight.pressing()) {
         wait(10, msec);
     }
-
-    return startDealing;
+    ret
+    urn startDealing;
 }
 
-
-/*
-FUNCTION 3: initializeRobot
-Purpose: Set motor behaviour, turn on the optical light and calibrate the gyro (robot must be still).
-Returns : bool - true if the gyro calibrated in time
-Params  : cfg (settings)
-*/
 
 bool initializeRobot(Settings cfg) {
 
@@ -259,8 +269,12 @@ bool initializeRobot(Settings cfg) {
     feedMotor.setStopping(hold);
     feedMotor.setVelocity(cfg.feedSpeed, percent);
 
+    shuffleMotor.setStopping(brake);
+    shuffleMotor.setVelocity(cfg.shuffleSpeed, percent);
+    shuffleMotor.stop(brake);   
+
     flyWheel.setStopping(brake);
-    flyWheel.stop(brake);
+    flyWheel.stop(brake);  
 
     OpticalSensor.setLight(ledState::on);
 
@@ -281,14 +295,8 @@ bool initializeRobot(Settings cfg) {
     return !BrainInertial.isCalibrating();
 }
 
-
 /*
-FUNCTION 4: rotateBase
-Purpose: Turn the base to an ABSOLUTE gyro heading for the given stop number (stopNumber * 360 / numPlayers).
-         Using an absolute heading means small errors never add up from one player to the next. Slows down as it
-         approaches the target, and watches for a stall/timeout.
-Returns : int - cfg.ok, cfg.stopped or cfg.baseErr
-Params  : stopNumber (how many moves so far), numPlayers, cfg
+rotate the base depending on the given number of players 
 */
 
 int rotateBase(int stopNumber, int numPlayers, Settings cfg) {
@@ -316,12 +324,13 @@ int rotateBase(int stopNumber, int numPlayers, Settings cfg) {
 
             if (std::fabs(error) <= cfg.rotateTolerance) {
                 baseMotor.stop(hold);
-                stableMsec += 10;
+                stableMsec += 5;
                 stalledMsec = 0;
             }
             else {
                 stableMsec = 0;
 
+                // proportional speed with a minimum so it never stalls
                 double magnitude = std::fabs(error) * cfg.rotateKp;
                 if (magnitude > cfg.rotateMaxSpeed) magnitude = cfg.rotateMaxSpeed;
                 if (magnitude < cfg.rotateMinSpeed) magnitude = cfg.rotateMinSpeed;
@@ -329,8 +338,9 @@ int rotateBase(int stopNumber, int numPlayers, Settings cfg) {
                 double speed = (error > 0) ? magnitude : -magnitude;
                 baseMotor.spin(forward, speed, percent);
 
+                // motor encoder velocity: detect a jammed base
                 if (std::fabs(baseMotor.velocity(rpm)) < 1.0) {
-                    stalledMsec += 10;
+                    stalledMsec += 5;
                 }
                 else {
                     stalledMsec = 0;
@@ -341,7 +351,7 @@ int rotateBase(int stopNumber, int numPlayers, Settings cfg) {
                 }
             }
 
-            wait(10, msec);
+            wait(5, msec);
         }
     }
 
@@ -349,14 +359,10 @@ int rotateBase(int stopNumber, int numPlayers, Settings cfg) {
     return result;
 }
 
-
 /*
-FUNCTION 5: spinUpFlywheel
-Purpose: Start the flywheel and wait for it to reach speed, while still watching the emergency stop.
-Returns : int - cfg.ok or cfg.stopped
-Params  : cfg (settings)
+wait for flywheel to reach speed
+Estop here if needed 
 */
-
 int spinUpFlywheel(Settings cfg) {
 
     flyWheel.spin(forward, cfg.flywheelSpeed, percent);
@@ -377,15 +383,9 @@ int spinUpFlywheel(Settings cfg) {
     return result;
 }
 
-
 /*
-FUNCTION 6: stopFlywheel
-Purpose: BRAKE the flywheel (not coast) and wait until the flywheel encoder says it has really stopped, so the
-         base never turns, and no card sits at the exit, while the wheel is still spinning.
-Returns : int - cfg.ok or cfg.stopped
-Params  : cfg (settings)
+Stop the flywheel after it has delt cards. 
 */
-
 int stopFlywheel(Settings cfg) {
 
     flyWheel.stop(brake);
@@ -409,16 +409,10 @@ int stopFlywheel(Settings cfg) {
     return result;
 }
 
-
 /*
-FUNCTION 7: feedCard
-Purpose: Push out ONE card by spinning the feed motor feedCardRotation degrees (measured with the motor encoder).
-         The optical sensor is watched during the push and for a short window afterwards; if it never sees the
-         white card leave, the card is reported as jammed. The flywheel brakes shortly after the feeder finishes.
-Returns : int - cfg.ok, cfg.stopped or cfg.jam
-Params  : cfg (settings)
+Push out one card by spinning the feed motor. 
+optical sensor confirms card leaves 
 */
-
 int feedCard(Settings cfg) {
 
     timer feedTimer;
@@ -431,6 +425,7 @@ int feedCard(Settings cfg) {
     feedMotor.setPosition(0, degrees);
     feedMotor.spin(forward, cfg.feedSpeed, percent);
 
+    // Spin a set distance 
     while (std::fabs(feedMotor.position(degrees)) < cfg.feedCardRotation &&
            result == cfg.ok) {
 
@@ -438,7 +433,7 @@ int feedCard(Settings cfg) {
             result = cfg.stopped;
         }
         else if (feedTimer.time(msec) > cfg.feedTimeoutMsec) {
-            result = cfg.jam;
+            result = cfg.jam;   // feeder could not turn far enough
         }
 
         if (isCardWhite(cfg.whiteBrightnessMin)) {
@@ -450,6 +445,7 @@ int feedCard(Settings cfg) {
 
     feedMotor.stop(hold);
 
+    // give the card time to leave
     feedTimer.reset();
 
     while (feedTimer.time(msec) < cfg.cardExitWindowMsec && result == cfg.ok) {
@@ -477,15 +473,9 @@ int feedCard(Settings cfg) {
     return result;
 }
 
-
 /*
-FUNCTION 8: unjamFeeder
-Purpose: Recover from a jam. Reverses the feeder (back to its start position, measured by the encoder) and the
-         flywheel, then brakes the flywheel. (dealOneCard spins it up again for the next attempt.)
-Returns : int - cfg.ok or cfg.stopped
-Params  : cfg (settings)
+if jammed, reverse the feed motor and stop the flywheel
 */
-
 int unjamFeeder(Settings cfg) {
 
     showMessage("Jam detected", "Reversing + retrying");
@@ -519,15 +509,9 @@ int unjamFeeder(Settings cfg) {
     return result;
 }
 
-
-/*
-FUNCTION 9: retractFeeder
-Purpose: After a card has been dealt (flywheel already stopped), back the feeder off by feedRetractRotation
-         degrees so the next card is not pushed all the way to the exit. Uses the feed motor encoder.
-Returns : int - cfg.ok or cfg.stopped
-Params  : cfg (settings)
+/* 
+once a card has been delt, reverse the feed motor direction so the next card is not pushed out 
 */
-
 int retractFeeder(Settings cfg) {
 
     timer retractTimer;
@@ -554,15 +538,6 @@ int retractFeeder(Settings cfg) {
 }
 
 
-/*
-FUNCTION 10: dealOneCard
-Purpose: Deal exactly one card. The flywheel is ONLY running while the card is being fed: spin up -> feed -> stop.
-         If the optical sensor says the card did not exit, reverse and try again, up to maxFeedAttempts times
-         (handles the "unexpected input" of a jammed card). After a good deal the feeder is backed off slightly.
-Returns : int - cfg.ok, cfg.stopped or cfg.jam
-Params  : cfg (settings)
-*/
-
 int dealOneCard(Settings cfg) {
 
     int result = cfg.jam;
@@ -576,6 +551,7 @@ int dealOneCard(Settings cfg) {
             result = feedCard(cfg);
         }
 
+        
         int stopResult = stopFlywheel(cfg);
         if (stopResult != cfg.ok) {
             result = stopResult;
@@ -586,7 +562,7 @@ int dealOneCard(Settings cfg) {
             int unjamResult = unjamFeeder(cfg);
 
             if (unjamResult != cfg.ok) {
-                result = unjamResult;
+                result = unjamResult;   
             }
         }
     }
@@ -595,18 +571,12 @@ int dealOneCard(Settings cfg) {
         result = retractFeeder(cfg);
     }
 
-    return result;
+    return result;  
 }
 
-
 /*
-FUNCTION 11: showDealStatus
-Purpose: Update the Brain screen during dealing, including the live optical brightness so the white threshold can
-         be calibrated.
-Returns : nothing
-Params  : cardsDealt, totalCards, playerNumber
+Updates the brain with the live dealing status 
 */
-
 void showDealStatus(int cardsDealt, int totalCards, int playerNumber) {
 
     Brain.Screen.clearScreen();
@@ -622,15 +592,9 @@ void showDealStatus(int cardsDealt, int totalCards, int playerNumber) {
     Brain.Screen.print("Left = STOP");
 }
 
-
 /*
-FUNCTION 12: dealAllCards
-Purpose: Main dealing routine. Deals cardsPerPlayer rounds around the table. After every card the base turns to
-         the next player; after the last card the base has made complete turns and is back at its start position.
-Returns : int - cfg.ok or the error/stop code that ended it
-Params  : numPlayers, cardsPerPlayer, cfg
+deals cardsPerPlayer number of rounds around the table. 
 */
-
 int dealAllCards(int numPlayers, int cardsPerPlayer, Settings cfg) {
 
     int totalCards = numPlayers * cardsPerPlayer;
@@ -653,19 +617,84 @@ int dealAllCards(int numPlayers, int cardsPerPlayer, Settings cfg) {
     return status;
 }
 
+/*
+spin the shuffler motors for a set distance 
+*/
+int shuffleStroke(bool spinForward, Settings cfg) {
+
+    timer strokeTimer;
+    strokeTimer.reset();
+
+    int result = cfg.ok;
+
+    shuffleMotor.setPosition(0, degrees);
+
+    if (spinForward) {
+        shuffleMotor.spin(forward, cfg.shuffleSpeed, percent);
+    }
+    else {
+        shuffleMotor.spin(reverse, cfg.shuffleSpeed, percent);
+    }
+
+    // position counts up going forward and down going reverse, so use fabs
+    while (std::fabs(shuffleMotor.position(degrees)) < cfg.shuffleRotation &&
+           result == cfg.ok) {
+
+        if (stopPressed()) {
+            result = cfg.stopped;
+        }
+        else if (strokeTimer.time(msec) > cfg.shuffleStrokeTimeoutMsec) {
+            result = cfg.shuffleErr;
+        }
+
+        wait(5, msec);
+    }
+
+    shuffleMotor.stop(brake);
+    return result;
+}
 
 /*
-FUNCTION 13: shutdownRobot
-Purpose: Stop every motor, tell the user how the run ended, and wait for Check before the program ends. This is
-         the normal shutdown (no need to hit abort).
-Returns : nothing
-Params  : status (a status code), cfg
+run the shuffle rollers forward and reverse shuffleCycles number of times to shuffle deck 
 */
+int shuffleCards(Settings cfg) {
+
+    int result = cfg.ok;
+    int cycle = 0;
+
+    while (cycle < cfg.shuffleCycles && result == cfg.ok) {
+
+        Brain.Screen.clearScreen();
+        Brain.Screen.setCursor(1, 1);
+        Brain.Screen.print("SHUFFLING");
+        Brain.Screen.setCursor(2, 1);
+        Brain.Screen.print("Pass %d of %d", cycle + 1, cfg.shuffleCycles);
+        Brain.Screen.setCursor(6, 1);
+        Brain.Screen.print("Left = STOP");
+
+        result = shuffleStroke(true, cfg);      // rollers forward
+
+        if (result == cfg.ok) {
+            wait(cfg.shufflePauseMsec, msec);
+            result = shuffleStroke(false, cfg); // rollers reverse
+        }
+
+        if (result == cfg.ok) {
+            wait(cfg.shufflePauseMsec, msec);
+            cycle++;
+        }
+    }
+
+    shuffleMotor.stop(brake);
+    return result;
+}
+
 
 void shutdownRobot(int status, Settings cfg) {
 
     baseMotor.stop(hold);
     feedMotor.stop(hold);
+    shuffleMotor.stop(brake);
     flyWheel.stop(brake);
     OpticalSensor.setLight(ledState::off);
 
@@ -674,12 +703,15 @@ void shutdownRobot(int status, Settings cfg) {
     }
     else if (status == cfg.stopped) {
         showMessage("Stopped by user", "Press Check to exit");
-    }
+    } 
     else if (status == cfg.jam) {
         showMessage("Card not exiting", "Empty hopper or jam");
     }
     else if (status == cfg.baseErr) {
         showMessage("Base stuck/timeout", "Check the turntable");
+    }
+    else if (status == cfg.shuffleErr) {
+        showMessage("Shuffler stuck", "Check the rollers");
     }
     else {
         showMessage("Gyro failed", "Restart the robot");
@@ -696,11 +728,191 @@ void shutdownRobot(int status, Settings cfg) {
 }
 
 
+
+const char* getGameName(int game, Settings cfg) {
+
+    const char* name = "Custom";
+
+    if (game == cfg.gameGoFish) {
+        name = "Go Fish";
+    }
+    else if (game == cfg.gameCrazyEights) {
+        name = "Crazy Eights";
+    }
+    else if (game == cfg.gameRummy) {
+        name = "Rummy";
+    }
+    else if (game == cfg.gameHoldem) {
+        name = "Texas Hold'em";
+    }
+    else if (game == cfg.gameBlackjack) {
+        name = "Blackjack";
+    }
+    else if (game == cfg.gameFiveCardDraw) {
+        name = "5-Card Draw";
+    }
+    else if (game == cfg.gameHeartsSpades) {
+        name = "Hearts/Spades";
+    }
+    else if (game == cfg.gameWar) {
+        name = "War";
+    }
+
+    return name;
+}
+
+
+int getMinPlayers(int game, Settings cfg) {
+
+    int minP = cfg.minPlayers;         
+
+    if (game == cfg.gameHeartsSpades) {
+        minP = 4;                      
+    }
+
+    return minP;
+}
+
+int getMaxPlayers(int game, Settings cfg) {
+
+    int maxP = cfg.maxPlayers;          
+
+    if (game == cfg.gameGoFish) {
+        maxP = 6;
+    }
+    else if (game == cfg.gameCrazyEights) {
+        maxP = 7;
+    }
+    else if (game == cfg.gameRummy) {
+        maxP = 6;
+    }
+    else if (game == cfg.gameFiveCardDraw) {
+        maxP = 6;
+    }
+    else if (game == cfg.gameHeartsSpades) {
+        maxP = 4;
+    }
+    else if (game == cfg.gameWar) {
+        maxP = 2;
+    }
+
+    return maxP;
+}
+
+
+int getCardsPerPlayer(int game, int numPlayers, Settings cfg) {
+
+    int cards = 1;
+
+    if (game == cfg.gameGoFish) {
+        cards = (numPlayers <= 3) ? 7 : 5;
+    }
+    else if (game == cfg.gameCrazyEights) {
+        cards = (numPlayers == 2) ? 7 : 5;
+    }
+    else if (game == cfg.gameRummy) {
+        if (numPlayers == 2) {
+            cards = 10;
+        }
+        else if (numPlayers <= 4) {
+            cards = 7;
+        }
+        else {
+            cards = 6;
+        }
+    }
+    else if (game == cfg.gameHoldem) {
+        cards = 2;                      // hole cards only
+    }
+    else if (game == cfg.gameBlackjack) {
+        cards = 2;                      // dealer counts as a player
+    }
+    else if (game == cfg.gameFiveCardDraw) {
+        cards = 5;
+    }
+    else if (game == cfg.gameHeartsSpades) {
+        cards = 13;                     // whole deck, 4 hands
+    }
+    else if (game == cfg.gameWar) {
+        cards = 26;                     // whole deck, 2 hands
+    }
+
+    // safety: never ask for more cards than the deck holds
+    if (cards * numPlayers > cfg.deckSize) {
+        cards = cfg.deckSize / numPlayers;
+    }
+
+    return cards;
+}
+
+
+int chooseGame(int startGame, Settings cfg) {
+
+    int game = startGame;
+    if (game < 0) game = 0;
+    if (game > cfg.numGames - 1) game = cfg.numGames - 1;
+
+    bool confirmed = false;
+    bool redraw = true;
+
+    while (!confirmed) {
+
+        if (redraw) {
+            Brain.Screen.clearScreen();
+            Brain.Screen.setCursor(1, 1);
+            Brain.Screen.print("Choose a game");
+            Brain.Screen.setCursor(3, 1);
+            Brain.Screen.print("%s", getGameName(game, cfg));
+            Brain.Screen.setCursor(4, 1);
+            Brain.Screen.print("(%d of %d)", game + 1, cfg.numGames);
+            Brain.Screen.setCursor(5, 1);
+            Brain.Screen.print("Up/Down = scroll");
+            Brain.Screen.setCursor(6, 1);
+            Brain.Screen.print("Check = confirm");
+            redraw = false;
+        }
+
+        if (Brain.buttonUp.pressing()) {
+            if (game > 0) {
+                game--;
+            }
+            redraw = true;
+            while (Brain.buttonUp.pressing()) {
+                wait(10, msec);
+            }
+        }
+        else if (Brain.buttonDown.pressing()) {
+            if (game < cfg.numGames - 1) {
+                game++;
+            }
+            redraw = true;
+            while (Brain.buttonDown.pressing()) {
+                wait(10, msec);
+            }
+        }
+        else if (Brain.buttonCheck.pressing()) {
+            confirmed = true;
+            while (Brain.buttonCheck.pressing()) {
+                wait(10, msec);
+            }
+        }
+
+        wait(20, msec);
+    }
+
+    return game;
+}
+
+
+
+
+
+
 int main() {
 
     vexcodeInit();
 
-    Settings cfg;
+    Settings cfg;   
 
     int status = cfg.ok;
 
@@ -709,22 +921,45 @@ int main() {
     }
     else {
 
+        int game = cfg.gameGoFish;
         int numPlayers = 4;
         int cardsPerPlayer = 1;
         bool ready = false;
 
         while (!ready) {
-            numPlayers = getSelection("How many players?",
-                                      cfg.minPlayers, cfg.maxPlayers, numPlayers);
 
-            int maxCards = cfg.deckSize / numPlayers;
-            cardsPerPlayer = getSelection("Cards per player?",
-                                          1, maxCards, cardsPerPlayer);
+            game = chooseGame(game, cfg);
 
-            ready = confirmSetup(numPlayers, cardsPerPlayer);
+            int minP = getMinPlayers(game, cfg);
+            int maxP = getMaxPlayers(game, cfg);
+
+            if (minP == maxP) {
+                numPlayers = minP;      
+            }
+            else {
+                numPlayers = getSelection("How many players?",
+                                          minP, maxP, numPlayers);
+            }
+
+            if (game == cfg.gameCustom) {
+                
+                int maxCards = cfg.deckSize / numPlayers;
+                cardsPerPlayer = getSelection("Cards per player?",
+                                              1, maxCards, cardsPerPlayer);
+            }
+            else {
+                cardsPerPlayer = getCardsPerPlayer(game, numPlayers, cfg);
+            }
+
+            ready = confirmSetup(getGameName(game, cfg), numPlayers, cardsPerPlayer);
         }
 
-        status = dealAllCards(numPlayers, cardsPerPlayer, cfg);
+       //dealing only starts after shuffler works 
+        status = shuffleCards(cfg);
+
+        if (status == cfg.ok) {
+            status = dealAllCards(numPlayers, cardsPerPlayer, cfg);
+        }
     }
 
     shutdownRobot(status, cfg);

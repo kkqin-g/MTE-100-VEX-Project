@@ -252,22 +252,22 @@ bool confirmSetup(const char* gameName, int numPlayers, int cardsPerPlayer) {
 FUNCTION 3: initializeRobot
 Purpose: Set motor behaviour, turn on the optical light and calibrate the gyro (robot must be still).
 Returns : bool - true if the gyro calibrated in time
-Params  : cfg (settings)
+Params  : robotSettings (all tuning values + status codes)
 */
 
-bool initializeRobot(Settings cfg) {
+bool initializeRobot(Settings robotSettings) {
 
     baseMotor.setStopping(hold);
-    baseMotor.setVelocity(cfg.rotateMaxSpeed, percent);
+    baseMotor.setVelocity(robotSettings.rotateMaxSpeed, percent);
 
     feedMotor.setStopping(hold);
-    feedMotor.setVelocity(cfg.feedSpeed, percent);
+    feedMotor.setVelocity(robotSettings.feedSpeed, percent);
 
     flyWheel.setStopping(brake);
     flyWheel.stop(brake);
 
     shuffleMotor.setStopping(brake);
-    shuffleMotor.setVelocity(cfg.shuffleSpeed, percent);
+    shuffleMotor.setVelocity(robotSettings.shuffleSpeed, percent);
     shuffleMotor.stop(brake);
 
     OpticalSensor.setLight(ledState::on);
@@ -280,7 +280,7 @@ bool initializeRobot(Settings cfg) {
     calTimer.reset();
 
     while (BrainInertial.isCalibrating() &&
-           calTimer.time(msec) < cfg.gyroCalibrateTimeoutMsec) {
+           calTimer.time(msec) < robotSettings.gyroCalibrateTimeoutMsec) {
         wait(20, msec);
     }
 
@@ -295,11 +295,11 @@ FUNCTION 4: rotateBase
 Purpose: Turn the base to an ABSOLUTE gyro heading for the given stop number (stopNumber * 360 / numPlayers).
          Using an absolute heading means small errors never add up from one player to the next. Slows down as it
          approaches the target, and watches for a stall/timeout.
-Returns : int - cfg.ok, cfg.stopped or cfg.baseErr
-Params  : stopNumber (how many moves so far), numPlayers, cfg
+Returns : int - robotSettings.ok, robotSettings.stopped or robotSettings.baseErr
+Params  : stopNumber (how many moves so far), numPlayers, robotSettings
 */
 
-int rotateBase(int stopNumber, int numPlayers, Settings cfg) {
+int rotateBase(int stopNumber, int numPlayers, Settings robotSettings) {
 
     double target = stopNumber * (360.0 / numPlayers);
 
@@ -308,21 +308,21 @@ int rotateBase(int stopNumber, int numPlayers, Settings cfg) {
 
     int stableMsec = 0;
     int stalledMsec = 0;
-    int result = cfg.ok;
+    int result = robotSettings.ok;
 
-    while (stableMsec < cfg.settleMsec && result == cfg.ok) {
+    while (stableMsec < robotSettings.settleMsec && result == robotSettings.ok) {
 
         if (stopPressed()) {
-            result = cfg.stopped;
+            result = robotSettings.stopped;
         }
-        else if (moveTimer.time(msec) > cfg.rotateTimeoutMsec) {
-            result = cfg.baseErr;
+        else if (moveTimer.time(msec) > robotSettings.rotateTimeoutMsec) {
+            result = robotSettings.baseErr;
         }
         else {
             double heading = std::fabs(BrainInertial.rotation(degrees));
             double error = target - heading;
 
-            if (std::fabs(error) <= cfg.rotateTolerance) {
+            if (std::fabs(error) <= robotSettings.rotateTolerance) {
                 baseMotor.stop(hold);
                 stableMsec += 10;
                 stalledMsec = 0;
@@ -330,9 +330,9 @@ int rotateBase(int stopNumber, int numPlayers, Settings cfg) {
             else {
                 stableMsec = 0;
 
-                double magnitude = std::fabs(error) * cfg.rotateKp;
-                if (magnitude > cfg.rotateMaxSpeed) magnitude = cfg.rotateMaxSpeed;
-                if (magnitude < cfg.rotateMinSpeed) magnitude = cfg.rotateMinSpeed;
+                double magnitude = std::fabs(error) * robotSettings.rotateKp;
+                if (magnitude > robotSettings.rotateMaxSpeed) magnitude = robotSettings.rotateMaxSpeed;
+                if (magnitude < robotSettings.rotateMinSpeed) magnitude = robotSettings.rotateMinSpeed;
 
                 double speed = (error > 0) ? magnitude : -magnitude;
                 baseMotor.spin(forward, speed, percent);
@@ -344,8 +344,8 @@ int rotateBase(int stopNumber, int numPlayers, Settings cfg) {
                     stalledMsec = 0;
                 }
 
-                if (stalledMsec >= cfg.stallMsec) {
-                    result = cfg.baseErr;
+                if (stalledMsec >= robotSettings.stallMsec) {
+                    result = robotSettings.baseErr;
                 }
             }
 
@@ -361,21 +361,21 @@ int rotateBase(int stopNumber, int numPlayers, Settings cfg) {
 /*
 FUNCTION 5: spinUpFlywheel
 Purpose: Start the flywheel and wait for it to reach speed, while still watching the emergency stop.
-Returns : int - cfg.ok or cfg.stopped
-Params  : cfg (settings)
+Returns : int - robotSettings.ok or robotSettings.stopped
+Params  : robotSettings (all tuning values + status codes)
 */
 
-int spinUpFlywheel(Settings cfg) {
+int spinUpFlywheel(Settings robotSettings) {
 
-    flyWheel.spin(forward, cfg.flywheelSpeed, percent);
+    flyWheel.spin(forward, robotSettings.flywheelSpeed, percent);
 
     int elapsed = 0;
-    int result = cfg.ok;
+    int result = robotSettings.ok;
 
-    while (elapsed < cfg.flywheelStartupMsec && result == cfg.ok) {
+    while (elapsed < robotSettings.flywheelStartupMsec && result == robotSettings.ok) {
 
         if (stopPressed()) {
-            result = cfg.stopped;
+            result = robotSettings.stopped;
         }
 
         wait(10, msec);
@@ -390,25 +390,25 @@ int spinUpFlywheel(Settings cfg) {
 FUNCTION 6: stopFlywheel
 Purpose: BRAKE the flywheel (not coast) and wait until the flywheel encoder says it has really stopped, so the
          base never turns, and no card sits at the exit, while the wheel is still spinning.
-Returns : int - cfg.ok or cfg.stopped
-Params  : cfg (settings)
+Returns : int - robotSettings.ok or robotSettings.stopped
+Params  : robotSettings (all tuning values + status codes)
 */
 
-int stopFlywheel(Settings cfg) {
+int stopFlywheel(Settings robotSettings) {
 
     flyWheel.stop(brake);
 
     timer stopTimer;
     stopTimer.reset();
 
-    int result = cfg.ok;
+    int result = robotSettings.ok;
 
-    while (std::fabs(flyWheel.velocity(rpm)) > cfg.flywheelStoppedRpm &&
-           stopTimer.time(msec) < cfg.flywheelStopTimeoutMsec &&
-           result == cfg.ok) {
+    while (std::fabs(flyWheel.velocity(rpm)) > robotSettings.flywheelStoppedRpm &&
+           stopTimer.time(msec) < robotSettings.flywheelStopTimeoutMsec &&
+           result == robotSettings.ok) {
 
         if (stopPressed()) {
-            result = cfg.stopped;
+            result = robotSettings.stopped;
         }
 
         wait(10, msec);
@@ -423,33 +423,33 @@ FUNCTION 7: feedCard
 Purpose: Push out ONE card by spinning the feed motor feedCardRotation degrees (measured with the motor encoder).
          The optical sensor is watched during the push and for a short window afterwards; if it never sees the
          white card leave, the card is reported as jammed. The flywheel brakes shortly after the feeder finishes.
-Returns : int - cfg.ok, cfg.stopped or cfg.jam
-Params  : cfg (settings)
+Returns : int - robotSettings.ok, robotSettings.stopped or robotSettings.jam
+Params  : robotSettings (all tuning values + status codes)
 */
 
-int feedCard(Settings cfg) {
+int feedCard(Settings robotSettings) {
 
     timer feedTimer;
     feedTimer.reset();
 
-    int result = cfg.ok;
+    int result = robotSettings.ok;
     bool cardSeen = false;
     bool flywheelOff = false;
 
     feedMotor.setPosition(0, degrees);
-    feedMotor.spin(forward, cfg.feedSpeed, percent);
+    feedMotor.spin(forward, robotSettings.feedSpeed, percent);
 
-    while (std::fabs(feedMotor.position(degrees)) < cfg.feedCardRotation &&
-           result == cfg.ok) {
+    while (std::fabs(feedMotor.position(degrees)) < robotSettings.feedCardRotation &&
+           result == robotSettings.ok) {
 
         if (stopPressed()) {
-            result = cfg.stopped;
+            result = robotSettings.stopped;
         }
-        else if (feedTimer.time(msec) > cfg.feedTimeoutMsec) {
-            result = cfg.jam;
+        else if (feedTimer.time(msec) > robotSettings.feedTimeoutMsec) {
+            result = robotSettings.jam;
         }
 
-        if (isCardWhite(cfg.whiteBrightnessMin)) {
+        if (isCardWhite(robotSettings.whiteBrightnessMin)) {
             cardSeen = true;
         }
 
@@ -460,26 +460,26 @@ int feedCard(Settings cfg) {
 
     feedTimer.reset();
 
-    while (feedTimer.time(msec) < cfg.cardExitWindowMsec && result == cfg.ok) {
+    while (feedTimer.time(msec) < robotSettings.cardExitWindowMsec && result == robotSettings.ok) {
 
-        if (!flywheelOff && feedTimer.time(msec) >= cfg.flywheelRunonMsec) {
+        if (!flywheelOff && feedTimer.time(msec) >= robotSettings.flywheelRunonMsec) {
             flyWheel.stop(brake);
             flywheelOff = true;
         }
 
         if (stopPressed()) {
-            result = cfg.stopped;
+            result = robotSettings.stopped;
         }
 
-        if (isCardWhite(cfg.whiteBrightnessMin)) {
+        if (isCardWhite(robotSettings.whiteBrightnessMin)) {
             cardSeen = true;
         }
 
         wait(5, msec);
     }
 
-    if (result == cfg.ok && cfg.opticalJamCheck && !cardSeen) {
-        result = cfg.jam;
+    if (result == robotSettings.ok && robotSettings.opticalJamCheck && !cardSeen) {
+        result = robotSettings.jam;
     }
 
     return result;
@@ -490,28 +490,28 @@ int feedCard(Settings cfg) {
 FUNCTION 8: unjamFeeder
 Purpose: Recover from a jam. Reverses the feeder (back to its start position, measured by the encoder) and the
          flywheel, then brakes the flywheel. (dealOneCard spins it up again for the next attempt.)
-Returns : int - cfg.ok or cfg.stopped
-Params  : cfg (settings)
+Returns : int - robotSettings.ok or robotSettings.stopped
+Params  : robotSettings (all tuning values + status codes)
 */
 
-int unjamFeeder(Settings cfg) {
+int unjamFeeder(Settings robotSettings) {
 
     showMessage("Jam detected", "Reversing + retrying");
 
     timer unjamTimer;
     unjamTimer.reset();
 
-    int result = cfg.ok;
+    int result = robotSettings.ok;
 
-    flyWheel.spin(reverse, cfg.flywheelSpeed, percent);
-    feedMotor.spin(reverse, cfg.feedSpeed, percent);
+    flyWheel.spin(reverse, robotSettings.flywheelSpeed, percent);
+    feedMotor.spin(reverse, robotSettings.feedSpeed, percent);
 
-    while (std::fabs(feedMotor.position(degrees)) > cfg.feedHomeTolerance &&
-           unjamTimer.time(msec) < cfg.unjamTimeoutMsec &&
-           result == cfg.ok) {
+    while (std::fabs(feedMotor.position(degrees)) > robotSettings.feedHomeTolerance &&
+           unjamTimer.time(msec) < robotSettings.unjamTimeoutMsec &&
+           result == robotSettings.ok) {
 
         if (stopPressed()) {
-            result = cfg.stopped;
+            result = robotSettings.stopped;
         }
 
         wait(5, msec);
@@ -519,8 +519,8 @@ int unjamFeeder(Settings cfg) {
 
     feedMotor.stop(hold);
 
-    int stopResult = stopFlywheel(cfg);
-    if (result == cfg.ok) {
+    int stopResult = stopFlywheel(robotSettings);
+    if (result == robotSettings.ok) {
         result = stopResult;
     }
 
@@ -532,26 +532,26 @@ int unjamFeeder(Settings cfg) {
 FUNCTION 9: retractFeeder
 Purpose: After a card has been dealt (flywheel already stopped), back the feeder off by feedRetractRotation
          degrees so the next card is not pushed all the way to the exit. Uses the feed motor encoder.
-Returns : int - cfg.ok or cfg.stopped
-Params  : cfg (settings)
+Returns : int - robotSettings.ok or robotSettings.stopped
+Params  : robotSettings (all tuning values + status codes)
 */
 
-int retractFeeder(Settings cfg) {
+int retractFeeder(Settings robotSettings) {
 
     timer retractTimer;
     retractTimer.reset();
 
-    int result = cfg.ok;
-    double retractTarget = cfg.feedCardRotation - cfg.feedRetractRotation;
+    int result = robotSettings.ok;
+    double retractTarget = robotSettings.feedCardRotation - robotSettings.feedRetractRotation;
 
-    feedMotor.spin(reverse, cfg.feedSpeed, percent);
+    feedMotor.spin(reverse, robotSettings.feedSpeed, percent);
 
     while (std::fabs(feedMotor.position(degrees)) > retractTarget &&
-           retractTimer.time(msec) < cfg.unjamTimeoutMsec &&
-           result == cfg.ok) {
+           retractTimer.time(msec) < robotSettings.unjamTimeoutMsec &&
+           result == robotSettings.ok) {
 
         if (stopPressed()) {
-            result = cfg.stopped;
+            result = robotSettings.stopped;
         }
 
         wait(5, msec);
@@ -567,40 +567,40 @@ FUNCTION 10: dealOneCard
 Purpose: Deal exactly one card. The flywheel is ONLY running while the card is being fed: spin up -> feed -> stop.
          If the optical sensor says the card did not exit, reverse and try again, up to maxFeedAttempts times
          (handles the "unexpected input" of a jammed card). After a good deal the feeder is backed off slightly.
-Returns : int - cfg.ok, cfg.stopped or cfg.jam
-Params  : cfg (settings)
+Returns : int - robotSettings.ok, robotSettings.stopped or robotSettings.jam
+Params  : robotSettings (all tuning values + status codes)
 */
 
-int dealOneCard(Settings cfg) {
+int dealOneCard(Settings robotSettings) {
 
-    int result = cfg.jam;
+    int result = robotSettings.jam;
     int attempt = 0;
 
-    while (result == cfg.jam && attempt < cfg.maxFeedAttempts) {
+    while (result == robotSettings.jam && attempt < robotSettings.maxFeedAttempts) {
 
-        result = spinUpFlywheel(cfg);
+        result = spinUpFlywheel(robotSettings);
 
-        if (result == cfg.ok) {
-            result = feedCard(cfg);
+        if (result == robotSettings.ok) {
+            result = feedCard(robotSettings);
         }
 
-        int stopResult = stopFlywheel(cfg);
-        if (stopResult != cfg.ok) {
+        int stopResult = stopFlywheel(robotSettings);
+        if (stopResult != robotSettings.ok) {
             result = stopResult;
         }
         attempt++;
 
-        if (result == cfg.jam && attempt < cfg.maxFeedAttempts) {
-            int unjamResult = unjamFeeder(cfg);
+        if (result == robotSettings.jam && attempt < robotSettings.maxFeedAttempts) {
+            int unjamResult = unjamFeeder(robotSettings);
 
-            if (unjamResult != cfg.ok) {
+            if (unjamResult != robotSettings.ok) {
                 result = unjamResult;
             }
         }
     }
 
-    if (result == cfg.ok) {
-        result = retractFeeder(cfg);
+    if (result == robotSettings.ok) {
+        result = retractFeeder(robotSettings);
     }
 
     return result;
@@ -609,8 +609,7 @@ int dealOneCard(Settings cfg) {
 
 /*
 FUNCTION 11: showDealStatus
-Purpose: Update the Brain screen during dealing, including the live optical brightness so the white threshold can
-         be calibrated.
+Purpose: Update the Brain screen during dealing.
 Returns : nothing
 Params  : cardsDealt, totalCards, playerNumber
 */
@@ -624,8 +623,6 @@ void showDealStatus(int cardsDealt, int totalCards, int playerNumber) {
     Brain.Screen.print("Card %d of %d", cardsDealt + 1, totalCards);
     Brain.Screen.setCursor(3, 1);
     Brain.Screen.print("To player %d", playerNumber);
-    Brain.Screen.setCursor(4, 1);
-    Brain.Screen.print("Brightness: %.0f", OpticalSensor.brightness());
     Brain.Screen.setCursor(6, 1);
     Brain.Screen.print("Left = STOP");
 }
@@ -635,26 +632,26 @@ void showDealStatus(int cardsDealt, int totalCards, int playerNumber) {
 FUNCTION 12: dealAllCards
 Purpose: Main dealing routine. Deals cardsPerPlayer rounds around the table. After every card the base turns to
          the next player; after the last card the base has made complete turns and is back at its start position.
-Returns : int - cfg.ok or the error/stop code that ended it
-Params  : numPlayers, cardsPerPlayer, cfg
+Returns : int - robotSettings.ok or the error/stop code that ended it
+Params  : numPlayers, cardsPerPlayer, robotSettings
 */
 
-int dealAllCards(int numPlayers, int cardsPerPlayer, Settings cfg) {
+int dealAllCards(int numPlayers, int cardsPerPlayer, Settings robotSettings) {
 
     int totalCards = numPlayers * cardsPerPlayer;
     int cardsDealt = 0;
-    int status = cfg.ok;
+    int status = robotSettings.ok;
 
-    while (status == cfg.ok && cardsDealt < totalCards) {
+    while (status == robotSettings.ok && cardsDealt < totalCards) {
 
         int playerNumber = (cardsDealt % numPlayers) + 1;
         showDealStatus(cardsDealt, totalCards, playerNumber);
 
-        status = dealOneCard(cfg);
+        status = dealOneCard(robotSettings);
 
-        if (status == cfg.ok) {
+        if (status == robotSettings.ok) {
             cardsDealt++;
-            status = rotateBase(cardsDealt, numPlayers, cfg);
+            status = rotateBase(cardsDealt, numPlayers, robotSettings);
         }
     }
 
@@ -666,34 +663,34 @@ int dealAllCards(int numPlayers, int cardsPerPlayer, Settings cfg) {
 FUNCTION 13: shuffleStroke
 Purpose: Turn the shuffler rollers ONE stroke: spin the shuffler motor (PORT4) in the chosen direction until its
          encoder has travelled shuffleRotation degrees, then brake. A timeout catches stuck rollers; Left stops it.
-Returns : int - cfg.ok, cfg.stopped or cfg.shuffleErr
-Params  : spinForward (true = forward, false = reverse), cfg
+Returns : int - robotSettings.ok, robotSettings.stopped or robotSettings.shuffleErr
+Params  : spinForward (true = forward, false = reverse), robotSettings
 */
 
-int shuffleStroke(bool spinForward, Settings cfg) {
+int shuffleStroke(bool spinForward, Settings robotSettings) {
 
     timer strokeTimer;
     strokeTimer.reset();
 
-    int result = cfg.ok;
+    int result = robotSettings.ok;
 
     shuffleMotor.setPosition(0, degrees);
 
     if (spinForward) {
-        shuffleMotor.spin(forward, cfg.shuffleSpeed, percent);
+        shuffleMotor.spin(forward, robotSettings.shuffleSpeed, percent);
     }
     else {
-        shuffleMotor.spin(reverse, cfg.shuffleSpeed, percent);
+        shuffleMotor.spin(reverse, robotSettings.shuffleSpeed, percent);
     }
 
-    while (std::fabs(shuffleMotor.position(degrees)) < cfg.shuffleRotation &&
-           result == cfg.ok) {
+    while (std::fabs(shuffleMotor.position(degrees)) < robotSettings.shuffleRotation &&
+           result == robotSettings.ok) {
 
         if (stopPressed()) {
-            result = cfg.stopped;
+            result = robotSettings.stopped;
         }
-        else if (strokeTimer.time(msec) > cfg.shuffleStrokeTimeoutMsec) {
-            result = cfg.shuffleErr;
+        else if (strokeTimer.time(msec) > robotSettings.shuffleStrokeTimeoutMsec) {
+            result = robotSettings.shuffleErr;
         }
 
         wait(5, msec);
@@ -709,34 +706,34 @@ FUNCTION 14: shuffleCards
 Purpose: Shuffle the deck by running the rollers forward then reverse, shuffleCycles times, showing progress on
          the Brain screen. The shuffler motor is stopped when it is finished (or if anything goes wrong). Set
          shuffleCycles to 0 to skip shuffling.
-Returns : int - cfg.ok or the error/stop code that ended it
-Params  : cfg (settings)
+Returns : int - robotSettings.ok or the error/stop code that ended it
+Params  : robotSettings (all tuning values + status codes)
 */
 
-int shuffleCards(Settings cfg) {
+int shuffleCards(Settings robotSettings) {
 
-    int result = cfg.ok;
+    int result = robotSettings.ok;
     int cycle = 0;
 
-    while (cycle < cfg.shuffleCycles && result == cfg.ok) {
+    while (cycle < robotSettings.shuffleCycles && result == robotSettings.ok) {
 
         Brain.Screen.clearScreen();
         Brain.Screen.setCursor(1, 1);
         Brain.Screen.print("SHUFFLING");
         Brain.Screen.setCursor(2, 1);
-        Brain.Screen.print("Pass %d of %d", cycle + 1, cfg.shuffleCycles);
+        Brain.Screen.print("Pass %d of %d", cycle + 1, robotSettings.shuffleCycles);
         Brain.Screen.setCursor(6, 1);
         Brain.Screen.print("Left = STOP");
 
-        result = shuffleStroke(true, cfg);
+        result = shuffleStroke(true, robotSettings);
 
-        if (result == cfg.ok) {
-            wait(cfg.shufflePauseMsec, msec);
-            result = shuffleStroke(false, cfg);
+        if (result == robotSettings.ok) {
+            wait(robotSettings.shufflePauseMsec, msec);
+            result = shuffleStroke(false, robotSettings);
         }
 
-        if (result == cfg.ok) {
-            wait(cfg.shufflePauseMsec, msec);
+        if (result == robotSettings.ok) {
+            wait(robotSettings.shufflePauseMsec, msec);
             cycle++;
         }
     }
@@ -751,10 +748,10 @@ FUNCTION 15: shutdownRobot
 Purpose: Stop every motor, tell the user how the run ended, and wait for Check before the program ends. This is
          the normal shutdown (no need to hit abort).
 Returns : nothing
-Params  : status (a status code), cfg
+Params  : status (a status code), robotSettings
 */
 
-void shutdownRobot(int status, Settings cfg) {
+void shutdownRobot(int status, Settings robotSettings) {
 
     baseMotor.stop(hold);
     feedMotor.stop(hold);
@@ -762,19 +759,19 @@ void shutdownRobot(int status, Settings cfg) {
     shuffleMotor.stop(brake);
     OpticalSensor.setLight(ledState::off);
 
-    if (status == cfg.ok) {
+    if (status == robotSettings.ok) {
         showMessage("Dealing complete!", "Press Check to exit");
     }
-    else if (status == cfg.stopped) {
+    else if (status == robotSettings.stopped) {
         showMessage("Stopped by user", "Press Check to exit");
     }
-    else if (status == cfg.jam) {
+    else if (status == robotSettings.jam) {
         showMessage("Card not exiting", "Empty hopper or jam");
     }
-    else if (status == cfg.baseErr) {
+    else if (status == robotSettings.baseErr) {
         showMessage("Base stuck/timeout", "Check the turntable");
     }
-    else if (status == cfg.shuffleErr) {
+    else if (status == robotSettings.shuffleErr) {
         showMessage("Shuffler stuck", "Check the rollers");
     }
     else {
@@ -796,35 +793,35 @@ void shutdownRobot(int status, Settings cfg) {
 FUNCTION 16: getGameName
 Purpose: Turn a game id into its menu name.
 Returns : const char* - the game's name ("Custom" if unknown)
-Params  : game (id), cfg
+Params  : game (id), robotSettings
 */
 
-const char* getGameName(int game, Settings cfg) {
+const char* getGameName(int game, Settings robotSettings) {
 
     const char* name = "Custom";
 
-    if (game == cfg.gameGoFish) {
+    if (game == robotSettings.gameGoFish) {
         name = "Go Fish";
     }
-    else if (game == cfg.gameCrazyEights) {
+    else if (game == robotSettings.gameCrazyEights) {
         name = "Crazy Eights";
     }
-    else if (game == cfg.gameRummy) {
+    else if (game == robotSettings.gameRummy) {
         name = "Rummy";
     }
-    else if (game == cfg.gameHoldem) {
+    else if (game == robotSettings.gameHoldem) {
         name = "Texas Hold'em";
     }
-    else if (game == cfg.gameBlackjack) {
+    else if (game == robotSettings.gameBlackjack) {
         name = "Blackjack";
     }
-    else if (game == cfg.gameFiveCardDraw) {
+    else if (game == robotSettings.gameFiveCardDraw) {
         name = "5-Card Draw";
     }
-    else if (game == cfg.gameHeartsSpades) {
+    else if (game == robotSettings.gameHeartsSpades) {
         name = "Hearts/Spades";
     }
-    else if (game == cfg.gameWar) {
+    else if (game == robotSettings.gameWar) {
         name = "War";
     }
 
@@ -837,40 +834,40 @@ FUNCTION 17: getMinPlayers / FUNCTION 18: getMaxPlayers
 Purpose: The fewest / most players the chosen game allows
          (the robot itself handles 2 to 8 positions).
 Returns : int - the limit
-Params  : game (id), cfg
+Params  : game (id), robotSettings
 */
 
-int getMinPlayers(int game, Settings cfg) {
+int getMinPlayers(int game, Settings robotSettings) {
 
-    int minP = cfg.minPlayers;
+    int minP = robotSettings.minPlayers;
 
-    if (game == cfg.gameHeartsSpades) {
+    if (game == robotSettings.gameHeartsSpades) {
         minP = 4;
     }
 
     return minP;
 }
 
-int getMaxPlayers(int game, Settings cfg) {
+int getMaxPlayers(int game, Settings robotSettings) {
 
-    int maxP = cfg.maxPlayers;
+    int maxP = robotSettings.maxPlayers;
 
-    if (game == cfg.gameGoFish) {
+    if (game == robotSettings.gameGoFish) {
         maxP = 6;
     }
-    else if (game == cfg.gameCrazyEights) {
+    else if (game == robotSettings.gameCrazyEights) {
         maxP = 7;
     }
-    else if (game == cfg.gameRummy) {
+    else if (game == robotSettings.gameRummy) {
         maxP = 6;
     }
-    else if (game == cfg.gameFiveCardDraw) {
+    else if (game == robotSettings.gameFiveCardDraw) {
         maxP = 6;
     }
-    else if (game == cfg.gameHeartsSpades) {
+    else if (game == robotSettings.gameHeartsSpades) {
         maxP = 4;
     }
-    else if (game == cfg.gameWar) {
+    else if (game == robotSettings.gameWar) {
         maxP = 2;
     }
 
@@ -884,20 +881,20 @@ Purpose: How many cards each player gets in the chosen game,
          which can change with the number of players. Never
          returns more cards than the deck can supply.
 Returns : int - cards per player
-Params  : game (id), numPlayers, cfg
+Params  : game (id), numPlayers, robotSettings
 */
 
-int getCardsPerPlayer(int game, int numPlayers, Settings cfg) {
+int getCardsPerPlayer(int game, int numPlayers, Settings robotSettings) {
 
     int cards = 1;
 
-    if (game == cfg.gameGoFish) {
+    if (game == robotSettings.gameGoFish) {
         cards = (numPlayers <= 3) ? 7 : 5;
     }
-    else if (game == cfg.gameCrazyEights) {
+    else if (game == robotSettings.gameCrazyEights) {
         cards = (numPlayers == 2) ? 7 : 5;
     }
-    else if (game == cfg.gameRummy) {
+    else if (game == robotSettings.gameRummy) {
         if (numPlayers == 2) {
             cards = 10;
         }
@@ -908,25 +905,25 @@ int getCardsPerPlayer(int game, int numPlayers, Settings cfg) {
             cards = 6;
         }
     }
-    else if (game == cfg.gameHoldem) {
+    else if (game == robotSettings.gameHoldem) {
         cards = 2;
     }
-    else if (game == cfg.gameBlackjack) {
+    else if (game == robotSettings.gameBlackjack) {
         cards = 2;
     }
-    else if (game == cfg.gameFiveCardDraw) {
+    else if (game == robotSettings.gameFiveCardDraw) {
         cards = 5;
     }
-    else if (game == cfg.gameHeartsSpades) {
+    else if (game == robotSettings.gameHeartsSpades) {
         cards = 13;
     }
-    else if (game == cfg.gameWar) {
+    else if (game == robotSettings.gameWar) {
         cards = 26;
     }
 
 
-    if (cards * numPlayers > cfg.deckSize) {
-        cards = cfg.deckSize / numPlayers;
+    if (cards * numPlayers > robotSettings.deckSize) {
+        cards = robotSettings.deckSize / numPlayers;
     }
 
     return cards;
@@ -938,14 +935,14 @@ FUNCTION 20: chooseGame
 Purpose: Let the user scroll through the game menu with
          Up/Down and confirm with Check.
 Returns : int - the chosen game id
-Params  : startGame (id shown first), cfg
+Params  : startGame (id shown first), robotSettings
 */
 
-int chooseGame(int startGame, Settings cfg) {
+int chooseGame(int startGame, Settings robotSettings) {
 
     int game = startGame;
     if (game < 0) game = 0;
-    if (game > cfg.numGames - 1) game = cfg.numGames - 1;
+    if (game > robotSettings.numGames - 1) game = robotSettings.numGames - 1;
 
     bool confirmed = false;
     bool redraw = true;
@@ -957,9 +954,9 @@ int chooseGame(int startGame, Settings cfg) {
             Brain.Screen.setCursor(1, 1);
             Brain.Screen.print("Choose a game");
             Brain.Screen.setCursor(3, 1);
-            Brain.Screen.print("%s", getGameName(game, cfg));
+            Brain.Screen.print("%s", getGameName(game, robotSettings));
             Brain.Screen.setCursor(4, 1);
-            Brain.Screen.print("(%d of %d)", game + 1, cfg.numGames);
+            Brain.Screen.print("(%d of %d)", game + 1, robotSettings.numGames);
             Brain.Screen.setCursor(5, 1);
             Brain.Screen.print("Up/Down = scroll");
             Brain.Screen.setCursor(6, 1);
@@ -977,7 +974,7 @@ int chooseGame(int startGame, Settings cfg) {
             }
         }
         else if (Brain.buttonDown.pressing()) {
-            if (game < cfg.numGames - 1) {
+            if (game < robotSettings.numGames - 1) {
                 game++;
             }
             redraw = true;
@@ -1001,26 +998,26 @@ int chooseGame(int startGame, Settings cfg) {
 
 int main() {
 
-    Settings cfg;
+    Settings robotSettings;
 
-    int status = cfg.ok;
+    int status = robotSettings.ok;
 
-    if (!initializeRobot(cfg)) {
-        status = cfg.gyroErr;
+    if (!initializeRobot(robotSettings)) {
+        status = robotSettings.gyroErr;
     }
     else {
 
-        int game = cfg.gameGoFish;
+        int game = robotSettings.gameGoFish;
         int numPlayers = 4;
         int cardsPerPlayer = 1;
         bool ready = false;
 
         while (!ready) {
 
-            game = chooseGame(game, cfg);
+            game = chooseGame(game, robotSettings);
 
-            int minP = getMinPlayers(game, cfg);
-            int maxP = getMaxPlayers(game, cfg);
+            int minP = getMinPlayers(game, robotSettings);
+            int maxP = getMaxPlayers(game, robotSettings);
 
             if (minP == maxP) {
                 numPlayers = minP;
@@ -1030,26 +1027,26 @@ int main() {
                                           minP, maxP, numPlayers);
             }
 
-            if (game == cfg.gameCustom) {
-                int maxCards = cfg.deckSize / numPlayers;
+            if (game == robotSettings.gameCustom) {
+                int maxCards = robotSettings.deckSize / numPlayers;
                 cardsPerPlayer = getSelection("Cards per player?",
                                               1, maxCards, cardsPerPlayer);
             }
             else {
-                cardsPerPlayer = getCardsPerPlayer(game, numPlayers, cfg);
+                cardsPerPlayer = getCardsPerPlayer(game, numPlayers, robotSettings);
             }
 
-            ready = confirmSetup(getGameName(game, cfg), numPlayers, cardsPerPlayer);
+            ready = confirmSetup(getGameName(game, robotSettings), numPlayers, cardsPerPlayer);
         }
 
-        status = shuffleCards(cfg);
+        status = shuffleCards(robotSettings);
 
-        if (status == cfg.ok) {
-            status = dealAllCards(numPlayers, cardsPerPlayer, cfg);
+        if (status == robotSettings.ok) {
+            status = dealAllCards(numPlayers, cardsPerPlayer, robotSettings);
         }
     }
 
-    shutdownRobot(status, cfg);
+    shutdownRobot(status, robotSettings);
 
     return 0;
 }
